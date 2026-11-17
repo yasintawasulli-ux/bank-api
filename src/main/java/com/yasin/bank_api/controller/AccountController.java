@@ -49,8 +49,6 @@ public class AccountController {
         return service.getMonthlySummary(id, month);
     }
 
-
-
     @GetMapping("/{id}/transactions")
     public List<TransactionResponse> getTransactions(@PathVariable Long id) {
         return service.getTransactions(id);
