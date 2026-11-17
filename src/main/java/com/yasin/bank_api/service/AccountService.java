@@ -48,7 +48,7 @@ public class AccountService {
     public Account deposit(Long id, BigDecimal amount) {
         Account account = findAccount(id);
         account.deposit(amount);
-        transactionRepository.save(new Transaction(account, TransactionType.DEPOSIT, amount));
+        record(account, TransactionType.DEPOSIT, amount);
         return account;
     }
 
@@ -56,7 +56,7 @@ public class AccountService {
     public Account withdraw(Long id, BigDecimal amount) {
         Account account = findAccount(id);
         account.withdraw(amount);
-        transactionRepository.save(new Transaction(account, TransactionType.WITHDRAWAL, amount));
+        record(account, TransactionType.WITHDRAWAL, amount);
         return account;
     }
 
@@ -71,8 +71,8 @@ public class AccountService {
         from.withdraw(amount);
         to.deposit(amount);
 
-        transactionRepository.save(new Transaction(from, TransactionType.TRANSFER_OUT, amount));
-        transactionRepository.save(new Transaction(to, TransactionType.TRANSFER_IN, amount));
+        record(from, TransactionType.TRANSFER_OUT, amount);
+        record(to, TransactionType.TRANSFER_IN, amount);
         return from;
     }
 
@@ -120,7 +120,7 @@ public class AccountService {
         for (Account account : accountRepository.findAll()) {
             BigDecimal interest = account.applyInterest(dailyRate);
             if (interest.signum() > 0) {
-                transactionRepository.save(new Transaction(account, TransactionType.INTEREST, interest));
+                record(account, TransactionType.INTEREST, interest);
                 count++;
             }
         }

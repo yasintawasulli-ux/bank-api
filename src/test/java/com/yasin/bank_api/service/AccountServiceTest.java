@@ -1,5 +1,6 @@
 package com.yasin.bank_api.service;
 
+import com.yasin.bank_api.event.TransactionEvent;
 import com.yasin.bank_api.exception.AccountNotFoundException;
 import com.yasin.bank_api.exception.InsufficientFundsException;
 import com.yasin.bank_api.model.Account;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -29,6 +31,9 @@ class AccountServiceTest {
     @Mock
     private TransactionRepository transactionRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private AccountService service;
 
@@ -39,12 +44,14 @@ class AccountServiceTest {
         Account to = new Account("Sara");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
+        when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.transfer(1L, 2L, new BigDecimal("40"));
 
         assertThat(from.getBalance()).isEqualByComparingTo("60");
         assertThat(to.getBalance()).isEqualByComparingTo("40");
         verify(transactionRepository, times(2)).save(any(Transaction.class));
+        verify(eventPublisher, times(2)).publishEvent(any(TransactionEvent.class));
     }
 
     @Test
