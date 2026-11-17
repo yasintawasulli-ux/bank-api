@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -99,4 +100,20 @@ public class AccountService {
         return accountRepository.findById(id)
                 .orElseThrow(() -> new AccountNotFoundException(id));
     }
+
+    @Transactional
+    public int applyDailyInterest(BigDecimal annualRate) {
+        BigDecimal dailyRate = annualRate.divide(BigDecimal.valueOf(365), 10, RoundingMode.HALF_EVEN);
+        int count = 0;
+        for (Account account : accountRepository.findAll()) {
+            BigDecimal interest = account.applyInterest(dailyRate);
+            if (interest.signum() > 0) {
+                transactionRepository.save(new Transaction(account, TransactionType.INTEREST, interest));
+                count++;
+            }
+        }
+        return count;
+    }
+
+
 }

@@ -15,7 +15,7 @@ import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "bank.interest.cron=-")
 @Import(TestcontainersConfig.class)
 class AccountIntegrationTest {
 

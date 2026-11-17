@@ -3,6 +3,7 @@ package com.yasin.bank_api.model;
 import com.yasin.bank_api.exception.InsufficientFundsException;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Entity
 @Table(name = "accounts")
@@ -37,6 +38,12 @@ public class Account {
             throw new InsufficientFundsException();
         }
         balance = balance.subtract(amount);
+    }
+
+    public BigDecimal applyInterest(BigDecimal dailyRate) {
+        BigDecimal interest = balance.multiply(dailyRate).setScale(2, RoundingMode.HALF_EVEN);
+        balance = balance.add(interest);
+        return interest;
     }
 
 
