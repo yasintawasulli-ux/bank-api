@@ -1,5 +1,6 @@
 package com.yasin.bank_api.exception;
 
+import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -31,4 +32,12 @@ public class GlobalExceptionHandler {
         problem.setProperty("errors", errors);
         return problem;
     }
+
+    @ExceptionHandler(JobInstanceAlreadyCompleteException.class)
+    public ProblemDetail handleJobAlreadyDone(JobInstanceAlreadyCompleteException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Statements for this month have already been created");
+    }
+
+
 }
