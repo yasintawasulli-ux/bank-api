@@ -2,6 +2,7 @@ package com.yasin.bank_api.service;
 
 import com.yasin.bank_api.dto.MonthlySummaryResponse;
 import com.yasin.bank_api.dto.TransactionResponse;
+import com.yasin.bank_api.event.TransactionEvent;
 import com.yasin.bank_api.exception.AccountNotFoundException;
 import com.yasin.bank_api.model.Account;
 import com.yasin.bank_api.model.Transaction;
@@ -9,6 +10,7 @@ import com.yasin.bank_api.model.TransactionType;
 import com.yasin.bank_api.repository.AccountRepository;
 import com.yasin.bank_api.repository.MonthlySummaryView;
 import com.yasin.bank_api.repository.TransactionRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,11 +26,14 @@ public class AccountService {
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AccountService(AccountRepository accountRepository,
-                          TransactionRepository transactionRepository) {
+                          TransactionRepository transactionRepository,
+                          ApplicationEventPublisher eventPublisher) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     public List<Account> findAll() {
@@ -100,6 +105,13 @@ public class AccountService {
         return accountRepository.findById(id)
                 .orElseThrow(() -> new AccountNotFoundException(id));
     }
+
+    private void record(Account account, TransactionType type, BigDecimal amount) {
+        Transaction transaction = transactionRepository.save(new Transaction(account, type, amount));
+        eventPublisher.publishEvent(TransactionEvent.from(transaction));
+    }
+
+
 
     @Transactional
     public int applyDailyInterest(BigDecimal annualRate) {
