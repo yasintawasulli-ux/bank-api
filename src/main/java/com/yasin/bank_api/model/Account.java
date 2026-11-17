@@ -1,0 +1,43 @@
+package com.yasin.bank_api.model;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+
+@Entity
+@Table(name = "accounts")
+public class Account {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String ownerName;
+
+    private BigDecimal balance = BigDecimal.ZERO;
+
+    public Long getId() { return id; }
+    public String getOwnerName() { return ownerName; }
+    public BigDecimal getBalance() { return balance; }
+
+
+    protected Account() {
+    }
+
+    public Account(String ownerName) {
+        this.ownerName = ownerName;
+    }
+
+    public void deposit(BigDecimal amount) {
+        balance = balance.add(amount);
+    }
+
+    public void withdraw(BigDecimal amount) {
+        if (balance.compareTo(amount) < 0) {
+            throw new IllegalStateException("Insufficient funds");
+        }
+        balance = balance.subtract(amount);
+    }
+
+
+
+}
