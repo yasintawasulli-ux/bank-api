@@ -3,6 +3,7 @@ package com.yasin.bank_api;
 import com.yasin.bank_api.dto.MonthlySummaryResponse;
 import com.yasin.bank_api.model.Account;
 import com.yasin.bank_api.repository.AccountRepository;
+import com.yasin.bank_api.repository.AuditLogRepository;
 import com.yasin.bank_api.service.AccountService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,10 +11,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(properties = {
         "bank.interest.cron=-",
@@ -27,6 +30,9 @@ class AccountIntegrationTest {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     @Test
     void transferIsSavedAndShowsUpInMonthlySummary() {
@@ -48,4 +54,22 @@ class AccountIntegrationTest {
         assertThat(summary.net()).isEqualByComparingTo("60");
         assertThat(summary.transactionCount()).isEqualTo(2);
     }
+
+    @Test
+    void depositIsAuditedThroughKafka() {
+        Account account = service.create("Audit Test");
+
+        service.deposit(account.getId(), new BigDecimal("75"));
+
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(auditLogRepository.findAll())
+                        .anySatisfy(entry -> {
+                            assertThat(entry.getAccountId()).isEqualTo(account.getId());
+                            assertThat(entry.getType()).isEqualTo("DEPOSIT");
+                            assertThat(entry.getAmount()).isEqualByComparingTo("75");
+                        }));
+    }
+
+
+
 }
