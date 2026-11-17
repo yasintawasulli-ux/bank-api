@@ -1,5 +1,6 @@
 package com.yasin.bank_api.model;
 
+import com.yasin.bank_api.exception.InsufficientFundsException;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 
@@ -33,7 +34,7 @@ public class Account {
 
     public void withdraw(BigDecimal amount) {
         if (balance.compareTo(amount) < 0) {
-            throw new IllegalStateException("Insufficient funds");
+            throw new InsufficientFundsException();
         }
         balance = balance.subtract(amount);
     }
