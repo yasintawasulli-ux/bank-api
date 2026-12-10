@@ -1,0 +1,190 @@
+# Bank Account API
+
+A banking backend built with **Java 21** and **Spring Boot**. It manages accounts and money movements (deposits, withdrawals and transfers), records every transaction, pays nightly interest, generates monthly statements with **Spring Batch**, and streams every transaction to **Apache Kafka**, where an audit service records it.
+
+The project focuses on the things that matter in financial software: money that is never lost or duplicated, operations that are all-or-nothing, clear errors, and tests that run against real infrastructure.
+
+---
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 4, Spring Web MVC, Spring Data JPA (Hibernate 7) |
+| Database | PostgreSQL 18 |
+| Messaging | Apache Kafka 4.1 (KRaft mode), Spring for Apache Kafka |
+| Batch and scheduling | Spring Batch 6, Spring `@Scheduled` |
+| Validation and errors | Jakarta Bean Validation, RFC 9457 `ProblemDetail` |
+| Testing | JUnit 5, AssertJ, Mockito, Testcontainers (PostgreSQL and Kafka), Awaitility |
+| Tooling | Maven, Docker, Docker Compose, Git |
+
+---
+
+## Architecture
+
+```
+                 ┌──────────────────────────────────────────────────────────┐
+  HTTP client ──▶│ Controller ──▶ Service (@Transactional) ──▶ Repository    │──▶ PostgreSQL
+                 │                    │                                      │
+                 │                    │ publishes TransactionEvent           │
+                 │                    ▼                                      │
+                 │      TransactionEventPublisher (AFTER_COMMIT) ────────────┼──▶ Kafka topic
+                 │                                                           │   "transaction-events"
+                 │      AuditLogListener (@KafkaListener) ◀──────────────────┼───────┘
+                 │                    │                                      │
+                 │                    └──▶ audit_log table                   │
+                 │                                                           │
+                 │      InterestScheduler   (every night)   ──▶ Service      │
+                 │      StatementScheduler  (1st of month)  ──▶ Spring Batch │──▶ statements table
+                 └──────────────────────────────────────────────────────────┘
+```
+
+Packages:
+
+```
+com.yasin.bank_api
+├── controller   REST endpoints
+├── service      business logic and transactions
+├── repository   Spring Data JPA repositories and native SQL
+├── model        JPA entities (Account, Transaction, Statement, AuditLog)
+├── dto          request and response records
+├── exception    domain exceptions and the global error handler
+├── event        Kafka producer, consumer and topic config
+├── batch        monthly statement job (reader, processor, writer)
+└── scheduler    nightly interest and monthly statement triggers
+```
+
+---
+
+## API
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/accounts` | List all accounts |
+| `POST` | `/accounts` | Create an account |
+| `POST` | `/accounts/{id}/deposit` | Deposit money |
+| `POST` | `/accounts/{id}/withdraw` | Withdraw money (rejected if the balance is too low) |
+| `POST` | `/accounts/{id}/transfer` | Transfer money to another account |
+| `GET` | `/accounts/{id}/transactions` | Transaction history, newest first |
+| `GET` | `/accounts/{id}/summary?month=2026-11` | Money in, money out and net for one month |
+| `POST` | `/admin/statements?month=2026-11` | Run the monthly statement batch job by hand |
+
+### Examples
+
+Create an account:
+
+```bash
+curl -X POST http://localhost:8080/accounts \
+  -H "Content-Type: application/json" \
+  -d '{"ownerName": "Sara"}'
+```
+
+Transfer money:
+
+```bash
+curl -X POST http://localhost:8080/accounts/1/transfer \
+  -H "Content-Type: application/json" \
+  -d '{"toAccountId": 2, "amount": 20}'
+```
+
+Errors use the standard `ProblemDetail` format:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Insufficient funds",
+  "instance": "/accounts/2/withdraw"
+}
+```
+
+---
+
+## Design decisions
+
+**Money is `BigDecimal`, never `double`.** Floating-point types cannot store amounts like 0.10 exactly. Interest is rounded to cents with `RoundingMode.HALF_EVEN` (banker's rounding) so rounding errors don't build up in one direction.
+
+**Money movements are atomic.** Deposits, withdrawals and transfers run in `@Transactional` service methods. A transfer debits one account, credits the other and records both sides in one database transaction: if any part fails, nothing changes.
+
+**Business rules live in the domain.** `Account.withdraw()` itself refuses to overdraw, so no code path can bypass the rule. The service layer has no web classes: it throws domain exceptions (`AccountNotFoundException`, `InsufficientFundsException`), and one `@RestControllerAdvice` maps them to HTTP responses.
+
+**Kafka events are sent only after the database commit.** The service publishes a Spring application event, and `TransactionEventPublisher` sends it to Kafka from a `@TransactionalEventListener(phase = AFTER_COMMIT)`. A transaction that rolls back never produces an event, so Kafka never announces money that didn't move.
+
+**Events are keyed by account id.** All events for one account land on the same partition, so consumers see them in the order they happened.
+
+**The audit consumer is idempotent.** Kafka delivers messages at least once, so the same event can arrive twice. The listener checks whether the transaction id was already audited, and a unique constraint on `audit_log.transaction_id` backs this up in the database.
+
+**Bad messages don't stop the consumer.** `ErrorHandlingDeserializer` catches messages that can't be parsed ("poison pills"), logs them and moves on. Only classes from the project's own event package can be deserialized.
+
+**Monthly statements use Spring Batch chunk processing.** A paging JPA reader reads accounts 100 at a time, a processor builds each statement with the monthly summary query, and a writer saves each chunk in its own transaction. Accounts with no activity are filtered out. Spring Batch's job repository records every run (items read, filtered and written), and a job instance can't run twice for the same month, which a unique constraint on `(account_id, statement_month)` also enforces.
+
+**Schedulers are thin.** `@Scheduled` classes only decide when to run and for which month. The logic lives in services and the batch job, where it is tested.
+
+**The monthly summary is native SQL.** It uses conditional aggregation (`SUM(CASE WHEN ...)`) and a half-open date range (`>= start AND < end`), which handles month boundaries correctly and lets the database use an index on `created_at`.
+
+---
+
+## Running locally
+
+### Prerequisites
+
+- Java 21
+- Docker (for Kafka and for the tests)
+- PostgreSQL with a database named `bankdb`
+
+### 1. Start Kafka
+
+```bash
+docker compose up -d
+```
+
+### 2. Configure the database
+
+The default configuration in `src/main/resources/application.properties` expects PostgreSQL at `localhost:8000` with user `postgres`. Change `spring.datasource.url` if yours runs elsewhere (for example on the default port 5432).
+
+The password is read from the `DB_PASSWORD` environment variable, so it is never stored in the repository:
+
+```bash
+export DB_PASSWORD=your_password
+```
+
+Tables are created automatically on startup.
+
+### 3. Run the app
+
+```bash
+./mvnw spring-boot:run
+```
+
+The API is available at `http://localhost:8080`.
+
+---
+
+## Testing
+
+```bash
+./mvnw test
+```
+
+Docker must be running. The tests start their own temporary PostgreSQL and Kafka containers with Testcontainers, so they don't need, or touch, your local database or Kafka.
+
+| Type | What it covers |
+|---|---|
+| Unit tests (`AccountTest`) | Balance rules, including the edge case of withdrawing exactly the full balance |
+| Mockito tests (`AccountServiceTest`) | Transfers, failed transfers changing nothing, validation, and that events are published |
+| Integration tests (`AccountIntegrationTest`) | A transfer saved in real PostgreSQL, the native monthly summary query, and a deposit travelling through Kafka into the audit log |
+| Context test (`BankApiApplicationTests`) | The whole application starts with real infrastructure |
+
+---
+
+## Known limitations and next steps
+
+- **Concurrency:** two simultaneous updates to the same account could overwrite each other. Next step: optimistic locking with `@Version`, or a pessimistic lock when loading accounts for money movements.
+- **Security:** endpoints, including `/admin/statements`, are not protected yet. Next step: Spring Security with roles.
+- **Time zones:** months are calculated in UTC. A real bank would use each customer's time zone.
+- **Statement balance:** a statement stores the balance at the time the job runs, not the exact balance at the end of the month.
+- **Pagination:** transaction history returns all rows. Next step: Spring Data `Pageable`.
+- **Schema migrations:** tables are managed by Hibernate (`ddl-auto=update`). Next step: Flyway migrations.
+- **Outbox pattern:** if the app crashes right after a commit, that transaction's Kafka event is lost. Next step: a transactional outbox table.
